@@ -35,6 +35,7 @@ function createApp() {
   app.use('/vendas',require('./routes/vendas'));
   app.use('/pedidos',require('./routes/pedidos'));
   app.use('/ocorrencias',require('./routes/ocorrencias'));
+  app.use('/comissoes',require('./routes/comissoes'));
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;
