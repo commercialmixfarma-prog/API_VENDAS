@@ -12,7 +12,7 @@ function buildConfig() {
     database: databaseName(process.env.SQLSERVER_DATABASE || 'master'),
     user: process.env.SQLSERVER_USER,
     password: process.env.SQLSERVER_PASSWORD,
-    connectionTimeout: intEnv('SQLSERVER_CONNECTION_TIMEOUT_MS',30000,1000,120000),
+    connectionTimeout: intEnv('SQLSERVER_CONNECTION_TIMEOUT_MS',30000,1000,180000),
     requestTimeout: intEnv('SQLSERVER_REQUEST_TIMEOUT_MS',60000,1000,600000),
     options: {
       encrypt: boolEnv('SQLSERVER_ENCRYPT',true),

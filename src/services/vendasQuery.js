@@ -67,6 +67,7 @@ SELECT
     c.[Nome_cli]       AS nome_cli,
     c.[CNPJ_cli]       AS cnpj_cli,
     c.[Grupo_Cli]      AS grupo_cli,
+    c.[Associacao_Cli] AS Associacao,
     gc.[Nome_GrupCom]  AS nome_grupcom,
     cv.[Id_Conv]       AS id_conv,
     cv.[Nome_Conv]     AS nome_conv,
@@ -119,7 +120,7 @@ OUTER APPLY (
     WHERE Id_Vnd = p.Vendedor AND Empresa_Vnd = p.Empresa_Par
 ) v
 OUTER APPLY (
-    SELECT TOP 1 Nome_cli, CNPJ_cli, Convenio_cli, Grupo_Cli FROM ${db}.Clientes
+    SELECT TOP 1 Nome_cli, CNPJ_cli, Convenio_cli, Grupo_Cli, Associacao_Cli FROM ${db}.Clientes
     WHERE Id_Cli = p.cliente
 ) c
 OUTER APPLY (
@@ -164,6 +165,7 @@ OUTER APPLY (
     SELECT TOP 1 nome_Vnd FROM ${db}.Vendedores
     WHERE Id_Vnd = cp.Televenda_CabPed AND Empresa_Vnd = p.Empresa_Par
 ) vt
+OPTION (RECOMPILE)
 `;
 }
 
