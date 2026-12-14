@@ -2,8 +2,13 @@ const { getPool, sql } = require('../config/sqlServer');
 const logger = require('../config/logger');
 const { databaseName, getDatabasesPorUf } = require('../config/settings');
 
+// A view de frete só existe no MIX-AL, mas traz os pedidos de todas as empresas
+// (MIX-AL, FILIAL-AL, MIX-SE, MIX-PE). Por isso é fixa, independente da UF consultada.
+// Constante do código, nunca valor vindo de requisição ou de configuração.
+const FRETE_VIEW = '[MIX-AL].dbo.[Cust_Lista de pedidos com Frete]';
+
 /**
- * Query de vendas v2 — UMA UF por execução.
+ * Query de vendas v2: UMA UF por execução.
  *
  * Por que não UNION ALL como antes: a v2 usa CTEs com ROW_NUMBER() e JOIN em
  * ItensPedido para obter a Sequencia_IPed (chave única da linha). Rodar uma UF
@@ -13,9 +18,13 @@ const { databaseName, getDatabasesPorUf } = require('../config/settings');
  * dbName e uf vêm de configuração administrativa validada por allowlist.
  * Datas sempre são parâmetros, nunca SQL fornecido por requisição HTTP.
  *
- * Saída: 54 colunas, mesmos nomes da API MIX Vendas v2 já validada
- * (id_linha, chave_tipo, sequencia_iped, ...24 colunas originais..., total_venda,
- * ..., operacao, ..., data_dia). Contrato preservado da consulta recebida.
+ * Saída: 56 colunas. As 54 da API MIX Vendas v2 já validada + frete_pedido e
+ * frete (inseridas antes de data_dia).
+ *   - frete_pedido: frete cheio do pedido, repetido em todas as linhas (consulta).
+ *   - frete: frete só na 1ª linha de cada pedido (seguro para somar).
+ *
+ * O frete vem sempre de FRETE_VIEW (MIX-AL), cruzando por pedido + empresa para
+ * não pegar o frete de um pedido de outra empresa com o mesmo número.
  */
 function buildVendasQuery(dbName, uf) {
   databaseName(dbName);
@@ -44,6 +53,16 @@ i AS (
         SELECT 1 FROM p
         WHERE p.Empresa_Par = it.Empresa_Iped AND p.id_cabped = it.Numero_IPed
     )
+),
+-- frete por pedido + empresa (Empresa da view vem como MIX-AL, FILIAL-AL, MIX-SE, MIX-PE)
+f AS (
+    SELECT
+        fr.Pedido,
+        LTRIM(RTRIM(fr.Empresa)) AS abrev_par,
+        ROUND(SUM(fr.Frete), 2)  AS Frete
+    FROM ${FRETE_VIEW} fr
+    WHERE EXISTS (SELECT 1 FROM p WHERE p.id_cabped = fr.Pedido)
+    GROUP BY fr.Pedido, LTRIM(RTRIM(fr.Empresa))
 )
 SELECT
     CONCAT('${uf}', '|', p.Empresa_Par, '|', p.id_cabped, '|',
@@ -106,11 +125,32 @@ SELECT
     cp.[Status_CabPed]   AS status_cabped,
     cp.[Operacao_CabPed] AS operacao_cabped,
     cp.[Nota_CabPed]     AS nota_cabped,
+
+    -- frete cheio do pedido (repete em todas as linhas; só para consulta)
+    f.Frete AS frete_pedido,
+    -- frete só na 1ª linha de cada pedido (seguro para somar no Power BI)
+    CASE WHEN ROW_NUMBER() OVER (
+                PARTITION BY p.Empresa_Par, p.id_cabped
+                ORDER BY p.produto_iped, p.rn
+         ) = 1
+         THEN f.Frete
+    END AS frete,
+
     CONVERT(varchar(10), p.[data], 23) AS data_dia
 FROM p
 LEFT JOIN i
     ON i.Empresa_Iped = p.Empresa_Par AND i.Numero_IPed = p.id_cabped
    AND i.Produto_IPed = p.produto_iped AND i.rn = p.rn
+-- cruzamento do frete: mesmo pedido na empresa correspondente
+-- (p.Abrev_par vem com o nome completo; a view traz a sigla)
+LEFT JOIN f
+    ON f.Pedido = p.id_cabped
+   AND f.abrev_par = CASE LTRIM(RTRIM(p.Abrev_par))
+            WHEN 'MIXFARMA COMERCIAL LTDA'         THEN 'MIX-AL'
+            WHEN 'MIXFARMA FILIAL (ALAGOAS)'       THEN 'FILIAL-AL'
+            WHEN 'MIXFARMA COMERCIAL SERGIPE LTDA' THEN 'MIX-SE'
+            WHEN 'MIXFARMA CARUARU'                THEN 'MIX-PE'
+        END
 INNER JOIN ${db}.EquipeVenda ev
     ON ev.Empresa_Eqp = p.empresa_par AND ev.Id_Eqp = p.equipe
 INNER JOIN ${db}.Produtos pr
